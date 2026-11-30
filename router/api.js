@@ -1,7 +1,7 @@
 import express from "express";
 import jwt from "jsonwebtoken";
 import { Category_data, Product_Class, Product_data, Settings, users } from "../db/datastore.js";
-import { sql, sql_arr } from "../db/mysql.js";
+import { sql, sql_arr, sql_with_transaction } from "../db/mysql.js";
 export const apiRouter = express.Router();
 const config = process.env;
 let auctionRunInProgress = false;
@@ -104,6 +104,17 @@ apiRouter.get("/RegisterProduct", async (req, res) => {
     return res.sendStatus(403);
   }
 
+  const rawProductId = req.query.Product_id;
+  const productId = Number(rawProductId);
+  if (
+    typeof rawProductId !== "string" ||
+    rawProductId.trim() === "" ||
+    !Number.isSafeInteger(productId) ||
+    productId <= 0
+  ) {
+    return res.sendStatus(400);
+  }
+
   const rawUserPrice = req.query.User_Price;
   if (typeof rawUserPrice !== "string" || rawUserPrice.trim() === "") {
     return res.sendStatus(400);
@@ -113,52 +124,96 @@ apiRouter.get("/RegisterProduct", async (req, res) => {
     return res.sendStatus(400);
   }
 
-  const product = await Product_Class.getProduct(req.query.Product_id);
-  if (!product) {
-    return res.sendStatus(404);
-  }
+  const registrationResult = await sql_with_transaction(async (connection) => {
+    const [products] = await connection.query(
+      "SELECT id, active, price FROM Products WHERE id = ? FOR UPDATE",
+      [productId]
+    );
+    if (products.length === 0) {
+      return "not_found";
+    }
 
-  const productIsActive =
-    product.active === true ||
-    product.active === "true" ||
-    Number(product.active) === 1;
-  if (!productIsActive) {
-    return res.sendStatus(409);
-  }
+    const product = products[0];
+    const productIsActive =
+      product.active === true ||
+      product.active === "true" ||
+      Number(product.active) === 1;
+    if (!productIsActive) {
+      return "inactive";
+    }
 
-  if (!Number.isFinite(Number(product.price)) || userPrice < Number(product.price)) {
-    return res.sendStatus(400);
-  }
+    const minimumPrice = Number(product.price);
+    if (!Number.isFinite(minimumPrice) || userPrice < minimumPrice) {
+      return "invalid_price";
+    }
 
-  const registrations = await sql_arr("select * from Suggestions where Product_id = ? and User_id = ?", [req.query.Product_id, userId]);
-  if (registrations === undefined) {
+    const [registrations] = await connection.query(
+      "SELECT id FROM Suggestions WHERE Product_id = ? AND User_id = ?",
+      [productId, userId]
+    );
+
+    if (registrations.length > 0) {
+      await connection.query(
+        "UPDATE Suggestions SET Price = ? WHERE Product_id = ? AND User_id = ?",
+        [userPrice, productId, userId]
+      );
+    } else {
+      await connection.query(
+        "INSERT INTO Suggestions (User_id, Product_id, Price, Date) VALUES (?, ?, ?, ?)",
+        [userId, productId, userPrice, Date.now()]
+      );
+    }
+
+    return "saved";
+  });
+
+  if (registrationResult === undefined) {
     return res.sendStatus(500);
   }
-  if (registrations.length > 0) {
-
-    const writeResult = await sql("update Suggestions set Price = ? where Product_id = ? and User_id = ?", [userPrice, req.query.Product_id, userId]);
-    if (!writeResult) {
-      return res.sendStatus(500);
-    }
-    res.send({ res: true });
-  } else {
-    const writeResult = await sql("insert into Suggestions (User_id, Product_id, Price, Date) values (?, ?, ?, ?)", [userId, req.query.Product_id, userPrice, Date.now()]);
-    if (!writeResult) {
-      return res.sendStatus(500);
-    }
-    res.send({ res: true });
+  if (registrationResult === "not_found") {
+    return res.sendStatus(404);
   }
+  if (registrationResult === "inactive") {
+    return res.sendStatus(409);
+  }
+  if (registrationResult === "invalid_price") {
+    return res.sendStatus(400);
+  }
+  return res.send({ res: true });
 });
+
 apiRouter.get("/removeRegisterProduct", async (req, res) => {
   const userId = getAuthenticatedUserId(req);
   if (!userId) {
     return res.sendStatus(401);
   }
-  const writeResult = await sql("delete from Suggestions where Product_id = ? and User_id = ?", [req.query.Product_id, userId]);
-  if (!writeResult) {
+
+  const rawProductId = req.query.Product_id;
+  const productId = Number(rawProductId);
+  if (
+    typeof rawProductId !== "string" ||
+    rawProductId.trim() === "" ||
+    !Number.isSafeInteger(productId) ||
+    productId <= 0
+  ) {
+    return res.sendStatus(400);
+  }
+
+  const removed = await sql_with_transaction(async (connection) => {
+    await connection.query(
+      "SELECT id FROM Products WHERE id = ? FOR UPDATE",
+      [productId]
+    );
+    await connection.query(
+      "DELETE FROM Suggestions WHERE Product_id = ? AND User_id = ?",
+      [productId, userId]
+    );
+    return true;
+  });
+  if (!removed) {
     return res.sendStatus(500);
   }
-  res.send({ res: true });
+  return res.send({ res: true });
 });
 apiRouter.get("/checkRegisterProduct", async (req, res) => {
   const userId = getAuthenticatedUserId(req);

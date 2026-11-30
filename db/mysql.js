@@ -34,6 +34,35 @@ export async function sql_arr(sql_command, params = []) {
   }
 }
 
+export async function sql_with_transaction(work) {
+  if (typeof work !== "function") {
+    return undefined;
+  }
+
+  let connection;
+  try {
+    connection = await pool_Main.promise().getConnection();
+    await connection.beginTransaction();
+    const result = await work(connection);
+    await connection.commit();
+    return result;
+  } catch (error) {
+    if (connection) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        console.error("Database rollback failed");
+      }
+    }
+    console.error("Database transaction failed");
+    return undefined;
+  } finally {
+    if (connection) {
+      connection.release();
+    }
+  }
+}
+
 export async function sql_transaction(statements) {
   let connection;
   try {
