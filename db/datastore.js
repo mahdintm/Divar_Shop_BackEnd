@@ -1,4 +1,4 @@
-import { sql, sql_arr } from "./mysql.js";
+import { sql, sql_arr, sql_transaction } from "./mysql.js";
 export var Category_data = [];
 export var Product_data = [];
 export var Setting = [];
