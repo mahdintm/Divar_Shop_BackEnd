@@ -34,6 +34,38 @@ export async function sql_arr(sql_command, params = []) {
   }
 }
 
+export async function sql_transaction(statements) {
+  let connection;
+  try {
+    connection = await pool_Main.promise().getConnection();
+    await connection.beginTransaction();
+    const results = [];
+    for (const statement of statements) {
+      const [result] = await connection.query(
+        statement.sql_command,
+        statement.params || []
+      );
+      results.push(result);
+    }
+    await connection.commit();
+    return results;
+  } catch (error) {
+    if (connection) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        console.error("Database rollback failed");
+      }
+    }
+    console.error("Database transaction failed");
+    return undefined;
+  } finally {
+    if (connection) {
+      connection.release();
+    }
+  }
+}
+
 // // create the connection to database
 // const pool_Log = createPool({
 //   host: process.env.Host_MYSQL_Log,
