@@ -130,6 +130,10 @@ export class Product_Class {
       if (element.id == id) {
         const results = await sql_transaction([
           {
+            sql_command: "SELECT id FROM Products WHERE id = ? FOR UPDATE",
+            params: [id],
+          },
+          {
             sql_command: "DELETE FROM Suggestions WHERE Product_id = ?",
             params: [id],
           },
@@ -142,7 +146,7 @@ export class Product_Class {
           return false;
         }
 
-        const productDeleteResult = results[1];
+        const productDeleteResult = results[2];
         const index = Product_data.indexOf(element);
         if (index !== -1) {
           Product_data.splice(index, 1);
