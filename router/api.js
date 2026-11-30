@@ -244,11 +244,20 @@ apiRouter.post("/postEdit", requireAdmin, async (req, res) => {
   const data_ = req.body;
   const updateResult = await sql_with_transaction(async (connection) => {
     const [products] = await connection.query(
-      "SELECT id FROM Products WHERE id = ? FOR UPDATE",
+      "SELECT id, registrations FROM Products WHERE id = ? FOR UPDATE",
       [data_.id]
     );
     if (products.length === 0) {
-      return "not_found";
+      return { status: "not_found" };
+    }
+
+    const storedRegistrations = products[0].registrations;
+    const registrations =
+      typeof storedRegistrations === "string"
+        ? JSON.parse(storedRegistrations)
+        : storedRegistrations;
+    if (!Array.isArray(registrations)) {
+      throw new Error("Product registrations are invalid");
     }
 
     await connection.query(
@@ -265,17 +274,21 @@ apiRouter.post("/postEdit", requireAdmin, async (req, res) => {
         data_.id,
       ]
     );
-    return "updated";
+    return { status: "updated", registrations };
   });
 
   if (updateResult === undefined) {
     return res.sendStatus(500);
   }
-  if (updateResult === "not_found") {
+  if (updateResult.status === "not_found") {
     return res.sendStatus(404);
   }
 
-  const cacheUpdated = await Product_Class.setAllData(data_.id, data_);
+  const cacheData = {
+    ...data_,
+    registrations: updateResult.registrations,
+  };
+  const cacheUpdated = await Product_Class.setAllData(data_.id, cacheData);
   if (!cacheUpdated) {
     return res.sendStatus(500);
   }
