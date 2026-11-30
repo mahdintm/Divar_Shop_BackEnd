@@ -3,6 +3,7 @@ import { sql, sql_arr } from "../db/mysql.js";
 import express from "express";
 import jwt from "jsonwebtoken";
 import { LDAP } from "../ldap/ldap.js";
+import { requireTrustedOrigin } from "../middleware/requireTrustedOrigin.js";
 export const accountRouter = express.Router();
 
 const config = process.env;
@@ -18,7 +19,7 @@ const createSessionToken = (userId) => {
   }
 };
 
-accountRouter.post("/login", async (req, res) => {
+accountRouter.post("/login", requireTrustedOrigin, async (req, res) => {
   const body = req.body;
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return res.status(400).send({ status: false });
@@ -152,7 +153,7 @@ accountRouter.post("/login", async (req, res) => {
     }
   }
 });
-accountRouter.post("/logout", (req, res) => {
+accountRouter.post("/logout", requireTrustedOrigin, (req, res) => {
   const cookie = req.cookies?.jwt;
   try {
     const claims = jwt.verify(cookie, config.TOKEN_KEY);
