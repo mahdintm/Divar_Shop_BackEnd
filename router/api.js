@@ -148,22 +148,15 @@ apiRouter.get("/RegisterProduct", async (req, res) => {
     }
 
     const [registrations] = await connection.query(
-      "SELECT id FROM Suggestions WHERE Product_id = ? AND User_id = ? ORDER BY id ASC",
+      "SELECT id FROM Suggestions WHERE Product_id = ? AND User_id = ?",
       [productId, userId]
     );
 
     if (registrations.length > 0) {
-      const retainedId = registrations[0].id;
       await connection.query(
-        "UPDATE Suggestions SET Price = ? WHERE id = ?",
-        [userPrice, retainedId]
+        "UPDATE Suggestions SET Price = ? WHERE Product_id = ? AND User_id = ?",
+        [userPrice, productId, userId]
       );
-      if (registrations.length > 1) {
-        await connection.query(
-          "DELETE FROM Suggestions WHERE Product_id = ? AND User_id = ? AND id <> ?",
-          [productId, userId, retainedId]
-        );
-      }
     } else {
       await connection.query(
         "INSERT INTO Suggestions (User_id, Product_id, Price, Date) VALUES (?, ?, ?, ?)",
