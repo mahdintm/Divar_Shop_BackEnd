@@ -128,12 +128,28 @@ export class Product_Class {
   static remove = async (id) => {
     for (const element of Product_data) {
       if (element.id == id) {
-        const result = await sql("DELETE FROM Products WHERE id = ?", [id]);
-        if (!result) {
+        const results = await sql_transaction([
+          {
+            sql_command: "DELETE FROM Suggestions WHERE Product_id = ?",
+            params: [id],
+          },
+          {
+            sql_command: "DELETE FROM Products WHERE id = ?",
+            params: [id],
+          },
+        ]);
+        if (!results) {
           return false;
         }
+
+        const productDeleteResult = results[1];
         const index = Product_data.indexOf(element);
-        if (index != -1) Product_data.splice(index, 1);
+        if (index !== -1) {
+          Product_data.splice(index, 1);
+        }
+        if (productDeleteResult.affectedRows === 0) {
+          return null;
+        }
         return true;
       }
     }
