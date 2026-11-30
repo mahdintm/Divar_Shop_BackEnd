@@ -19,7 +19,19 @@ const createSessionToken = (userId) => {
 };
 
 accountRouter.post("/login", async (req, res) => {
-  const { username, password } = req.body;
+  const body = req.body;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return res.status(400).send({ status: false });
+  }
+  const { username, password } = body;
+  if (
+    typeof username !== "string" ||
+    username.trim() === "" ||
+    typeof password !== "string" ||
+    password.length === 0
+  ) {
+    return res.status(400).send({ status: false });
+  }
   const localUsers = await sql_arr(
     "select * from Users where username = ? and ldp = ?",
     [username, false]
