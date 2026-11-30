@@ -355,56 +355,89 @@ apiRouter.get("/RunMozaiede", requireAdmin, async (req, res) => {
   auctionRunInProgress = true;
 
   try {
-    const Suggestions___ = await sql_arr("select * from Suggestions");
-    if (Suggestions___ === undefined) {
-      throw new Error("Suggestions query failed");
-    }
-    let SUG = {};
-    for await (const element of Suggestions___) {
-      if (SUG[element.Product_id] != undefined) {
-        SUG[element.Product_id].push(element);
-      } else {
-        SUG[element.Product_id] = [];
-        SUG[element.Product_id].push(element);
-      }
-    }
-    for (const [productId, suggestions] of Object.entries(SUG)) {
-      suggestions.sort((a, b) => b.Price - a.Price);
-      const limit = suggestions.length >= 4 ? 4 : suggestions.length;
-      for (let i = 0; i < limit; i++) {
-        for (const element of Product_data) {
-          if (element.id == productId) {
-            if (
-              element.registrations.length < 4 &&
-              !element.registrations.find((a) => a.id == suggestions[i].User_id)
-            ) {
-              const updatedRegistrations = [
-                ...element.registrations,
-                { id: suggestions[i].User_id, price: suggestions[i].Price },
-              ];
-              const writeResult = await sql(
-                "update Products set registrations = ? where id = ?",
-                [JSON.stringify(updatedRegistrations), element.id]
-              );
-              if (!writeResult) {
-                throw new Error(
-                  `Auction registration persistence failed for product ${productId}`
-                );
-              }
-              element.registrations = updatedRegistrations;
-            }
+    const productIds = [...new Set(Product_data.map((product) => product.id))];
+    for (const productId of productIds) {
+      const auctionResult = await sql_with_transaction(async (connection) => {
+        const [products] = await connection.query(
+          "SELECT id, registrations FROM Products WHERE id = ? FOR UPDATE",
+          [productId]
+        );
+        if (products.length === 0) {
+          return { status: "missing" };
+        }
+
+        const storedRegistrations = products[0].registrations;
+        const currentRegistrations =
+          typeof storedRegistrations === "string"
+            ? JSON.parse(storedRegistrations)
+            : storedRegistrations;
+        if (!Array.isArray(currentRegistrations)) {
+          throw new Error(
+            `Product registrations are invalid for product ${productId}`
+          );
+        }
+
+        const [suggestions] = await connection.query(
+          "SELECT User_id, Price FROM Suggestions WHERE Product_id = ?",
+          [productId]
+        );
+        suggestions.sort((a, b) => b.Price - a.Price);
+
+        let updatedRegistrations = currentRegistrations;
+        for (const suggestion of suggestions.slice(0, 4)) {
+          if (
+            updatedRegistrations.length < 4 &&
+            !updatedRegistrations.find((registration) => registration.id == suggestion.User_id)
+          ) {
+            updatedRegistrations = [
+              ...updatedRegistrations,
+              { id: suggestion.User_id, price: suggestion.Price },
+            ];
           }
+        }
+
+        if (updatedRegistrations.length !== currentRegistrations.length) {
+          const [writeResult] = await connection.query(
+            "UPDATE Products SET registrations = ? WHERE id = ?",
+            [JSON.stringify(updatedRegistrations), productId]
+          );
+          if (writeResult.affectedRows !== 1) {
+            throw new Error(
+              `Auction registration persistence failed for product ${productId}`
+            );
+          }
+        }
+
+        return {
+          status: "processed",
+          registrations: updatedRegistrations,
+        };
+      });
+
+      if (auctionResult === undefined) {
+        throw new Error(
+          `Auction transaction failed for product ${productId}`
+        );
+      }
+      if (auctionResult.status === "processed") {
+        const cachedProduct = Product_data.find(
+          (product) => product.id == productId
+        );
+        if (cachedProduct) {
+          cachedProduct.registrations = auctionResult.registrations;
         }
       }
     }
+
     res.send([true]);
   } catch (error) {
     console.error("Auction processing failed:", error);
-    res.status(500).send([false]);
+    return res.status(500).send([false]);
   } finally {
     auctionRunInProgress = false;
   }
 });
+
 apiRouter.get("/count_product_register", async (req, res) => {
   const result = await sql("select count(*) from Suggestions where Product_id = ?", [req.query.productid]);
   if (result === undefined) {
