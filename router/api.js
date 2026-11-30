@@ -104,7 +104,11 @@ apiRouter.get("/RegisterProduct", async (req, res) => {
     return res.sendStatus(403);
   }
 
-  const userPrice = Number(req.query.User_Price);
+  const rawUserPrice = req.query.User_Price;
+  if (typeof rawUserPrice !== "string" || rawUserPrice.trim() === "") {
+    return res.sendStatus(400);
+  }
+  const userPrice = Number(rawUserPrice);
   if (!Number.isFinite(userPrice) || userPrice < 0) {
     return res.sendStatus(400);
   }
