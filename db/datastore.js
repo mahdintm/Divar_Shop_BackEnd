@@ -115,6 +115,9 @@ export class Product_Class {
         if (!result) {
           return false;
         }
+        if (result.affectedRows === 0) {
+          return null;
+        }
         Product_data[i].active = state;
         return true;
       }
