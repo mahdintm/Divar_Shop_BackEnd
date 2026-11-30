@@ -28,6 +28,7 @@ app.use(
 );
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
+app.locals.corsOrigins = CORS_ORIGINS;
 app.use(router);
 const PORT = process.env.PORT || 3001;
 
