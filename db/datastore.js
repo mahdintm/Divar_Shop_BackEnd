@@ -1,4 +1,4 @@
-import { sql, sql_arr, sql_transaction } from "./mysql.js";
+import { sql, sql_arr, sql_transaction, sql_with_transaction } from "./mysql.js";
 export var Category_data = [];
 export var Product_data = [];
 export var Setting = [];
@@ -106,23 +106,41 @@ export class Product_Class {
   };
 
   static changeStatus = async (id, state) => {
-    for (let i = 0; i < Product_data.length; i++) {
-      if (Product_data[i].id == id) {
-        const result = await sql(
-          "UPDATE Products SET active = ? WHERE id = ?",
-          [state, id]
-        );
-        if (!result) {
-          return false;
-        }
-        if (result.affectedRows === 0) {
-          return null;
-        }
-        Product_data[i].active = state;
-        return true;
-      }
+    const cachedProduct = Product_data.find((product) => product.id == id);
+    if (!cachedProduct) {
+      return null;
     }
-    return null;
+
+    const updateResult = await sql_with_transaction(async (connection) => {
+      const [products] = await connection.query(
+        "SELECT id FROM Products WHERE id = ? FOR UPDATE",
+        [id]
+      );
+      if (products.length === 0) {
+        return "not_found";
+      }
+
+      await connection.query(
+        "UPDATE Products SET active = ? WHERE id = ?",
+        [state, id]
+      );
+      return "updated";
+    });
+
+    if (updateResult === undefined) {
+      return false;
+    }
+    if (updateResult === "not_found") {
+      return null;
+    }
+
+    const currentCachedProduct = Product_data.find(
+      (product) => product.id == id
+    );
+    if (currentCachedProduct) {
+      currentCachedProduct.active = state;
+    }
+    return true;
   };
 
   static remove = async (id) => {
