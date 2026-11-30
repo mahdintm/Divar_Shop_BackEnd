@@ -241,19 +241,45 @@ apiRouter.post("/postADS", requireAdmin, async (req, res) => {
   res.send({ id: db_sql.insertId });
 });
 apiRouter.post("/postEdit", requireAdmin, async (req, res) => {
-  let data_ = req.body;
-  let db_sql = await sql("update Products set category_id = ?, title = ?, description = ?, price = ?, imgs = ?, options = ?, active = ?, code = ? where id = ?", [req.body.category_id, req.body.title, req.body.description, req.body.price, JSON.stringify(req.body.imgs), JSON.stringify(req.body.options), req.body.active, req.body.code, req.body.id]);
-  if (!db_sql) {
+  const data_ = req.body;
+  const updateResult = await sql_with_transaction(async (connection) => {
+    const [products] = await connection.query(
+      "SELECT id FROM Products WHERE id = ? FOR UPDATE",
+      [data_.id]
+    );
+    if (products.length === 0) {
+      return "not_found";
+    }
+
+    await connection.query(
+      "UPDATE Products SET category_id = ?, title = ?, description = ?, price = ?, imgs = ?, options = ?, active = ?, code = ? WHERE id = ?",
+      [
+        data_.category_id,
+        data_.title,
+        data_.description,
+        data_.price,
+        JSON.stringify(data_.imgs),
+        JSON.stringify(data_.options),
+        data_.active,
+        data_.code,
+        data_.id,
+      ]
+    );
+    return "updated";
+  });
+
+  if (updateResult === undefined) {
     return res.sendStatus(500);
   }
-  if (db_sql.affectedRows === 0) {
+  if (updateResult === "not_found") {
     return res.sendStatus(404);
   }
+
   const cacheUpdated = await Product_Class.setAllData(data_.id, data_);
   if (!cacheUpdated) {
     return res.sendStatus(500);
   }
-  res.send({ id: data_.id });
+  return res.send({ id: data_.id });
 });
 apiRouter.get("/deletePost", requireAdmin, async (req, res) => {
   const result = await Product_Class.remove(req.query.id);
