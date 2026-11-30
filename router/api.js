@@ -2,6 +2,7 @@ import express from "express";
 import jwt from "jsonwebtoken";
 import { Category_data, Product_Class, Product_data, Settings, users } from "../db/datastore.js";
 import { sql, sql_arr, sql_with_transaction } from "../db/mysql.js";
+import { requireTrustedOrigin } from "../middleware/requireTrustedOrigin.js";
 export const apiRouter = express.Router();
 const config = process.env;
 let auctionRunInProgress = false;
@@ -86,7 +87,7 @@ const requireAdmin = async (req, res, next) => {
   return next();
 };
 
-apiRouter.get("/RegisterProduct", async (req, res) => {
+apiRouter.get("/RegisterProduct", requireTrustedOrigin, async (req, res) => {
   const userId = getAuthenticatedUserId(req);
   if (!userId) {
     return res.sendStatus(401);
@@ -182,7 +183,7 @@ apiRouter.get("/RegisterProduct", async (req, res) => {
   return res.send({ res: true });
 });
 
-apiRouter.get("/removeRegisterProduct", async (req, res) => {
+apiRouter.get("/removeRegisterProduct", requireTrustedOrigin, async (req, res) => {
   const userId = getAuthenticatedUserId(req);
   if (!userId) {
     return res.sendStatus(401);
@@ -229,7 +230,7 @@ apiRouter.get("/checkRegisterProduct", async (req, res) => {
   }
   return res.send(false);
 });
-apiRouter.post("/postADS", requireAdmin, async (req, res) => {
+apiRouter.post("/postADS", requireTrustedOrigin, requireAdmin, async (req, res) => {
   let data_ = req.body;
   let db_sql = await sql("insert into Products (category_id, title, description, price, date, imgs, options, active, code) values (?, ?, ?, ?, ?, ?, ?, ?, ?)", [req.body.category_id, req.body.title, req.body.description, req.body.price, req.body.date, JSON.stringify(req.body.imgs), JSON.stringify(req.body.options), req.body.active, req.body.code]);
   if (!db_sql) {
@@ -240,7 +241,7 @@ apiRouter.post("/postADS", requireAdmin, async (req, res) => {
   Product_Class.new_Product(data_);
   res.send({ id: db_sql.insertId });
 });
-apiRouter.post("/postEdit", requireAdmin, async (req, res) => {
+apiRouter.post("/postEdit", requireTrustedOrigin, requireAdmin, async (req, res) => {
   const data_ = req.body;
   const updateResult = await sql_with_transaction(async (connection) => {
     const [products] = await connection.query(
@@ -294,7 +295,7 @@ apiRouter.post("/postEdit", requireAdmin, async (req, res) => {
   }
   return res.send({ id: data_.id });
 });
-apiRouter.get("/deletePost", requireAdmin, async (req, res) => {
+apiRouter.get("/deletePost", requireTrustedOrigin, requireAdmin, async (req, res) => {
   const result = await Product_Class.remove(req.query.id);
   if (result === null) {
     return res.sendStatus(404);
@@ -305,7 +306,7 @@ apiRouter.get("/deletePost", requireAdmin, async (req, res) => {
   return res.send(true);
 });
 
-apiRouter.get("/changeStatusPost", requireAdmin, async (req, res) => {
+apiRouter.get("/changeStatusPost", requireTrustedOrigin, requireAdmin, async (req, res) => {
   if (req.query.status !== "true" && req.query.status !== "false") {
     return res.sendStatus(400);
   }
@@ -341,7 +342,7 @@ apiRouter.get("/getRegisterTime", requireAdmin, async (req, res) => {
   }
   res.send(RG_ST);
 });
-apiRouter.get("/setRegisterTime_End", requireAdmin, async (req, res) => {
+apiRouter.get("/setRegisterTime_End", requireTrustedOrigin, requireAdmin, async (req, res) => {
   const time = Number(req.query.Time);
   if (!Number.isFinite(time) || time < 0) {
     return res.sendStatus(400);
@@ -355,7 +356,7 @@ apiRouter.get("/setRegisterTime_End", requireAdmin, async (req, res) => {
   }
   return res.send(result.value);
 });
-apiRouter.get("/setRegisterTime_Start", requireAdmin, async (req, res) => {
+apiRouter.get("/setRegisterTime_Start", requireTrustedOrigin, requireAdmin, async (req, res) => {
   const time = Number(req.query.Time);
   if (!Number.isFinite(time) || time < 0) {
     return res.sendStatus(400);
@@ -380,7 +381,7 @@ apiRouter.get("/getAllUsers", requireAdmin, async (req, res) => {
   return res.send(users);
 });
 
-apiRouter.get("/RunMozaiede", requireAdmin, async (req, res) => {
+apiRouter.get("/RunMozaiede", requireTrustedOrigin, requireAdmin, async (req, res) => {
   if (auctionRunInProgress) {
     return res.sendStatus(409);
   }
