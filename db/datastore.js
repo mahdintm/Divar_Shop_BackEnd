@@ -77,6 +77,74 @@ export class Settings {
       }
     }
   };
+
+  static updateRegisterTime = async (field, time) => {
+    if (field !== "start" && field !== "end") {
+      return { status: "invalid" };
+    }
+
+    const updateResult = await sql_with_transaction(async (connection) => {
+      const [settings] = await connection.query(
+        "SELECT id, value FROM Settings WHERE name = ? FOR UPDATE",
+        ["RegisterTime"]
+      );
+      if (settings.length === 0) {
+        return { status: "not_found" };
+      }
+
+      const storedValue =
+        typeof settings[0].value === "string"
+          ? JSON.parse(settings[0].value)
+          : settings[0].value;
+      if (
+        !storedValue ||
+        typeof storedValue !== "object" ||
+        Array.isArray(storedValue)
+      ) {
+        throw new Error("RegisterTime setting is invalid");
+      }
+
+      const currentStart = Number(storedValue.start);
+      const currentEnd = Number(storedValue.end);
+      if (
+        (field === "start" &&
+          Number.isFinite(currentEnd) &&
+          time > currentEnd) ||
+        (field === "end" &&
+          Number.isFinite(currentStart) &&
+          time < currentStart)
+      ) {
+        return { status: "invalid" };
+      }
+
+      const nextValue = { ...storedValue, [field]: time };
+      await connection.query(
+        "UPDATE Settings SET value = ? WHERE id = ?",
+        [JSON.stringify(nextValue), settings[0].id]
+      );
+      return {
+        status: "updated",
+        id: settings[0].id,
+        value: nextValue,
+      };
+    });
+
+    if (updateResult?.status === "updated") {
+      const cachedSetting = Setting.find(
+        (setting) => setting.id == updateResult.id
+      );
+      if (cachedSetting) {
+        cachedSetting.value = updateResult.value;
+      } else {
+        Setting.push({
+          id: updateResult.id,
+          name: "RegisterTime",
+          value: updateResult.value,
+        });
+      }
+    }
+    return updateResult;
+  };
 }
 
 export class Product_Class {

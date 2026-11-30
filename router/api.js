@@ -346,37 +346,30 @@ apiRouter.get("/setRegisterTime_End", requireAdmin, async (req, res) => {
   if (!Number.isFinite(time) || time < 0) {
     return res.sendStatus(400);
   }
-  const RG_ST = await Settings.get("RegisterTime");
-  if (!RG_ST) {
+  const result = await Settings.updateRegisterTime("end", time);
+  if (result === undefined || result?.status === "not_found") {
     return res.sendStatus(500);
   }
-  if (Number.isFinite(Number(RG_ST.start)) && time < Number(RG_ST.start)) {
+  if (result.status === "invalid") {
     return res.sendStatus(400);
   }
-  const RG_ST_ = await Settings.set("RegisterTime", { start: RG_ST.start, end: time });
-  if (!RG_ST_) {
-    return res.sendStatus(500);
-  }
-  res.send(RG_ST_);
+  return res.send(result.value);
 });
 apiRouter.get("/setRegisterTime_Start", requireAdmin, async (req, res) => {
   const time = Number(req.query.Time);
   if (!Number.isFinite(time) || time < 0) {
     return res.sendStatus(400);
   }
-  const RG_ST = await Settings.get("RegisterTime");
-  if (!RG_ST) {
+  const result = await Settings.updateRegisterTime("start", time);
+  if (result === undefined || result?.status === "not_found") {
     return res.sendStatus(500);
   }
-  if (Number.isFinite(Number(RG_ST.end)) && time > Number(RG_ST.end)) {
+  if (result.status === "invalid") {
     return res.sendStatus(400);
   }
-  const RG_ST_ = await Settings.set("RegisterTime", { start: time, end: RG_ST.end });
-  if (!RG_ST_) {
-    return res.sendStatus(500);
-  }
-  res.send(RG_ST_);
+  return res.send(result.value);
 });
+
 apiRouter.get("/getAllUsers", requireAdmin, async (req, res) => {
   const users = await sql_arr(
     "select id,username,email,acl,profile,firstname,lastname,phonenumber,ldp,firstLogin,lastLogin from Users"
